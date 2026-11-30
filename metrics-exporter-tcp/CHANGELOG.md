@@ -10,9 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Compile `proto/event.proto` with `protox`, so building no longer needs `protoc`.
-- The `drive_connection` tracing span is now created at `TRACE` level instead of `INFO`, matching the
-  other spans in this crate. ([#644](https://github.com/metrics-rs/metrics/issues/644))
+- Update `metrics` to `0.25`.
+- Bump MSRV to 1.85. ([#732](https://github.com/metrics-rs/metrics/pull/732))
+- Compile `proto/event.proto` with `protox`, so building no longer needs `protoc`. ([#728](https://github.com/metrics-rs/metrics/pull/728))
+- The `drive_connection` tracing span is now created at `TRACE` level instead of `INFO`, matching
+  the other spans in this crate. ([#730](https://github.com/metrics-rs/metrics/pull/730))
+
+### Fixed
+
+- Fixed a double decrement of the connected client count when a client disconnect was detected
+  while sending metrics. The count could wrap around, after which the exporter stopped sending
+  metrics to any client after a single connect/disconnect cycle. ([#703](https://github.com/metrics-rs/metrics/pull/703))
 
 ## [0.11.2] - 2026-04-28
 
