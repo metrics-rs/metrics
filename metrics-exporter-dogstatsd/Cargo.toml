@@ -18,7 +18,7 @@ keywords = ["metrics", "telemetry", "dogstatsd", "Datadog"]
 ryu = { version = "1", default-features = false }
 itoa = { version = "1", default-features = false }
 metrics = { version = "^0.25.0", path = "../metrics" }
-metrics-util = { version = "^0.20", path = "../metrics-util" }
+metrics-util = { version = "^0.21", path = "../metrics-util" }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
