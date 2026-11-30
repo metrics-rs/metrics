@@ -8,15 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
-### Changed
-
-- Bump MSRV to 1.74.0. ([#725](https://github.com/metrics-rs/metrics/pull/725))
-
 ### Added
 
 - Added `FieldMergePolicy` and `MetricsLayer::with_field_merge_policy`, allowing the merge
   behavior for duplicate span field names to be configured per field, such as composing
   hierarchical values (e.g. `component = "analyzer.worker"`) across nested spans.
+  ([#706](https://github.com/metrics-rs/metrics/pull/706))
+
+### Changed
+
+- Update `metrics` to `0.25` and `metrics-util` to `0.21`.
+- Bump MSRV to 1.85. ([#732](https://github.com/metrics-rs/metrics/pull/732))
+- `FieldMergePolicy` is marked `#[non_exhaustive]`.
 
 ## [0.18.1] - 2025-06-20
 
