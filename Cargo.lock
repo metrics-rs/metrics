@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "metrics-exporter-prometheus"
-version = "0.18.3"
+version = "0.19.0"
 dependencies = [
  "base64",
  "criterion",
