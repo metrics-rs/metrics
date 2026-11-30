@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+## [0.10.0] - 2026-11-30
+
 ### Added
 
 - New `DogStatsDBuilder::with_sanitization` method to control whether metric names and labels are
