@@ -8,16 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- `ExporterError` is now re-exported from the crate root, so the error type returned by
+  `ExporterFuture` can be named by callers. ([#713](https://github.com/metrics-rs/metrics/pull/713))
+
 ### Changed
 
-- Bump MSRV to 1.74.0. ([#725](https://github.com/metrics-rs/metrics/pull/725))
-- The `protobuf` feature compiles `proto/metrics.proto` with `protox`, so building it no longer needs `protoc`. ([#725](https://github.com/metrics-rs/metrics/pull/725))
+- Update `metrics` to `0.25` and `metrics-util` to `0.21`.
+- Bump MSRV to 1.85. ([#732](https://github.com/metrics-rs/metrics/pull/732))
+- The `protobuf` feature compiles `proto/metrics.proto` with `protox`, so building it no longer
+  needs `protoc`. ([#728](https://github.com/metrics-rs/metrics/pull/728))
+- `ExporterError` is now marked `#[non_exhaustive]`.
 
 ### Fixed
 
-- The push gateway exporter no longer panics when using the default `push-gateway` feature and no process-level
-  `rustls` `CryptoProvider` has been installed. It now falls back to the bundled `aws-lc-rs` provider in that case.
-  ([#711](https://github.com/metrics-rs/metrics/issues/711))
+- The push gateway exporter no longer panics when using the default `push-gateway` feature and no
+  process-level `rustls` `CryptoProvider` has been installed. It now falls back to the bundled
+  `aws-lc-rs` provider in that case. ([#716](https://github.com/metrics-rs/metrics/pull/716))
+- Repeated descriptions of the same metric between upkeep runs are now coalesced, instead of each
+  one being appended to the description write log. ([#723](https://github.com/metrics-rs/metrics/pull/723))
+- Native histograms now use `metrics::atomics::AtomicU64`, allowing the crate to build on platforms
+  without native 64-bit atomics. ([#702](https://github.com/metrics-rs/metrics/pull/702))
 
 ## [0.18.3] - 2026-04-30
 
