@@ -9,6 +9,7 @@
 /// The merge policy applied when a value is merged over an existing value for the same
 /// span field name.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum FieldMergePolicy {
     /// The most recently defined value wins: a child span's field overrides the value
     /// inherited from its parent, and a recorded value overrides the previously held one.

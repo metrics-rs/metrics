@@ -19,5 +19,6 @@ fn exporter_error_is_public_and_matches_exporter_future_output() {
         ExporterError::PushGateway(()) => {}
         #[cfg(feature = "http-listener")]
         ExporterError::HttpListener(_) => {}
+        _ => {}
     }
 }

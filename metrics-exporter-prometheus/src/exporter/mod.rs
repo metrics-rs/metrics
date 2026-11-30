@@ -27,6 +27,7 @@ use hyper::Uri;
     feature = "push-gateway-no-tls-provider"
 ))]
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ExporterError {
     /// An HTTP listener failed.
     #[cfg(feature = "http-listener")]
