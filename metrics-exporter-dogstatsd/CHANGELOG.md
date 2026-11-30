@@ -8,9 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- New `DogStatsDBuilder::with_sanitization` method to control whether metric names and labels are
+  sanitized according to Datadog's naming and tagging rules. ([#701](https://github.com/metrics-rs/metrics/pull/701))
+
 ### Changed
 
-- Bump MSRV to 1.74.0. ([#725](https://github.com/metrics-rs/metrics/pull/725))
+- **Behavior change:** metric names (including the global prefix) and tags (including global
+  labels) are now sanitized according to Datadog's rules by default: invalid characters are
+  replaced with underscores, tags are lowercased, and names and tags are truncated to 200
+  characters. Tags whose key sanitizes away entirely are dropped. Use `with_sanitization(false)` to
+  write names and labels verbatim, as in previous versions. ([#701](https://github.com/metrics-rs/metrics/pull/701))
+- Update `metrics` to `0.25` and `metrics-util` to `0.21`.
+- Bump MSRV to 1.85. ([#732](https://github.com/metrics-rs/metrics/pull/732))
+
+### Fixed
+
+- Support for IPv6 remote addresses. Previously, the UDP socket was always bound to an IPv4
+  address, so sending to an IPv6 remote address failed. When a remote address resolves to both
+  IPv4 and IPv6 addresses, IPv4 addresses are now tried first. ([#705](https://github.com/metrics-rs/metrics/pull/705))
 
 ## [0.9.8] - 2026-04-30
 
