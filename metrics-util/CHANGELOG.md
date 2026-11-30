@@ -11,7 +11,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump MSRV to 1.74.0. ([#725](https://github.com/metrics-rs/metrics/pull/725))
+- Bump MSRV to 1.85. ([#732](https://github.com/metrics-rs/metrics/pull/732))
+- Update `metrics` to `0.25`.
+- `AtomicBucket` now uses per-thread stripes, which greatly improves performance when many threads
+  write to the same bucket, at the cost of higher memory usage in that case. Elements returned by
+  `data`/`data_with` are now grouped by the thread that wrote them, in arbitrary group order.
+  `AtomicBucket<T>` is now `Send` whenever `T: Send`, and its `Debug` impl no longer requires
+  `T: Debug`. The `crossbeam-epoch` dependency (and its implicit Cargo feature) was removed.
+  ([#710](https://github.com/metrics-rs/metrics/pull/710))
+- `Generational` (used by `GenerationalStorage`/`Recency`) now tracks modifications with a single
+  "modified" bit, so the generation advances once per observation instead of once per
+  modification, reducing contention between concurrent writers. ([#710](https://github.com/metrics-rs/metrics/pull/710))
+- `DebuggingRecorder` and `Fanout` now share owned descriptions instead of copying them for every
+  label set, snapshot, or inner recorder. ([#721](https://github.com/metrics-rs/metrics/pull/721))
+- The `Prefix` layer now keeps the original key's shared label storage instead of copying the
+  labels. ([#720](https://github.com/metrics-rs/metrics/pull/720))
+- Documented that `Snapshotter::snapshot` drains recorded values: counters and gauges are reset to
+  zero and histogram samples are cleared. ([#731](https://github.com/metrics-rs/metrics/pull/731))
+
+### Fixed
+
+- Fixed biased replacement sampling in `AtomicSamplingReservoir`: replacements are now drawn from
+  every value seen so far, including the incoming one. A zero-capacity reservoir no longer panics
+  and still tracks the count and sum. ([#727](https://github.com/metrics-rs/metrics/pull/727))
+- `AtomicBucket` no longer leaks its contents when dropped without being cleared. ([#710](https://github.com/metrics-rs/metrics/pull/710))
 
 ## [0.20.4] - 2026-05-13
 
