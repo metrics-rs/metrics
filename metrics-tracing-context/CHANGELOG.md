@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+## [0.19.0] - 2026-11-30
+
 ### Added
 
 - Added `FieldMergePolicy` and `MetricsLayer::with_field_merge_policy`, allowing the merge
