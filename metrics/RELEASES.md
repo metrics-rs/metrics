@@ -7,6 +7,10 @@ long-form description and would be too verbose for the changelog alone.
 
 ## [Unreleased] - ReleaseDate
 
+- No notable changes.
+
+## [0.25.0] - 2026-11-30
+
 ### Shared label sets
 
 Labels can now be shared across metrics instead of being copied into every `Key`. This matters most

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+## [0.25.0] - 2026-11-30
+
 ### Added
 
 - Support for sharing a label array across metrics without copying it. The new `SharedLabels` type
