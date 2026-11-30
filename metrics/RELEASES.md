@@ -7,7 +7,96 @@ long-form description and would be too verbose for the changelog alone.
 
 ## [Unreleased] - ReleaseDate
 
-- No notable changes.
+### Shared label sets
+
+Labels can now be shared across metrics instead of being copied into every `Key`. This matters most
+for applications that attach the same handful of labels (service, region, endpoint, and so on) to
+many metrics, or that register metrics from a hot path with dynamic labels: previously, each
+registration built and stored a fresh `Vec<Label>`, whereas now a common set of labels can be
+allocated once and referenced by every key that uses it.
+
+A few new types and a macro make this possible:
+
+- `LabelSet` is an immutable set of labels. It can wrap an owned `Vec<Label>`, a `&'static [Label]`,
+  or a shared `Arc<[Label]>`, or it can be composed from another `LabelSet` (used as a shared prefix)
+  plus some extra labels. Cloning a `LabelSet` is cheap and never copies the labels themselves.
+- `Labels<'a>` is the iterator over a `LabelSet` (and over `Key::labels()`). It walks composed sets in
+  order without flattening them into a single allocation.
+- `SharedLabels` is a type alias for `Cow<'static, [Label]>`, and `IntoLabels` is now implemented for
+  `Arc<[Label]>`, `SharedLabels`, `LabelSet`, and `&LabelSet`.
+- `labels!` builds a `LabelSet` from inline pairs, from existing label sets, or from both.
+
+#### Usage
+
+Build a common set of labels once, and then extend it as needed:
+
+```rust
+use metrics::{counter, histogram, labels};
+
+let common = labels!("service" => "http", "region" => "us-east-1");
+let requests = labels!(&common, "method" => "GET");
+
+counter!("requests_total", &requests).increment(1);
+histogram!("request_duration_seconds", &requests).record(0.25);
+```
+
+The `counter!`, `gauge!`, and `histogram!` macros can also take a label collection followed by extra
+`key => value` pairs directly, using the collection as a shared prefix:
+
+```rust
+use metrics::{counter, labels};
+
+let common = labels!("service" => "http");
+let status = "200";
+
+counter!("responses_total", &common, "status" => status).increment(1);
+```
+
+Composed sets keep their labels in input order, and repeated label keys are kept as-is: adding a
+label does not replace an earlier label with the same key.
+
+#### Upgrading
+
+Most code that emits metrics through the macros doesn't need any changes. The following cases do:
+
+- **Custom `IntoLabels` implementations.** `IntoLabels::into_labels` now returns `LabelSet` instead
+  of `Vec<Label>`. Wrap an existing vector with `LabelSet::from_owned`:
+
+  ```rust
+  use metrics::{IntoLabels, Label, LabelSet};
+
+  struct MyLabels { route: &'static str }
+
+  impl IntoLabels for MyLabels {
+      fn into_labels(self) -> LabelSet {
+          LabelSet::from_owned(vec![Label::new("route", self.route)])
+      }
+  }
+  ```
+
+  If your implementation can reuse static or shared storage, use `LabelSet::from_borrowed` or
+  `LabelSet::from_shared` instead to avoid allocating.
+
+- **Calling `into_labels()` directly.** If you need a `Vec<Label>`, call
+  `into_labels().into_owned()`.
+
+- **`Key::labels()`.** This now returns `metrics::Labels<'_>` instead of
+  `std::slice::Iter<'_, Label>`. Plain iteration (`for label in key.labels()`) still works, since
+  `Labels` implements `Iterator`, `DoubleEndedIterator`, and `ExactSizeIterator`. Code that names the
+  iterator type needs to use `metrics::Labels` instead. If you need a contiguous slice, call
+  `key.labels().as_slice()`. For keys built from a composed set, this allocates and caches a
+  flattened copy the first time it's called, so prefer iteration where possible.
+
+- **`Counter`/`Gauge`/`Histogram::from_arc`.** These now take an `Arc<dyn CounterFn + Send + Sync>`
+  (or the gauge/histogram equivalent) rather than being generic over the handle type.
+  `Counter::from_arc(Arc::new(my_handle))` keeps working through unsized coercion, and an already
+  type-erased `Arc<dyn CounterFn + Send + Sync>` can now be passed directly. Callers that used an
+  explicit type parameter, like `Counter::from_arc::<MyHandle>(..)`, need to drop it.
+
+- **`Key` equality with repeated label keys.** `Key` equality and ordering now treat labels as
+  unordered even when a label key is repeated, which makes them consistent with `Key`'s hash.
+  Recorders that relied on `[a=1, a=2]` and `[a=2, a=1]` being distinct keys will now see them as the
+  same key.
 
 ## [0.24.6] - 2026-05-13
 

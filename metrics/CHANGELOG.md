@@ -8,20 +8,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- Support for sharing a label array across metrics without copying it. The new `SharedLabels` type
+  alias and `Key::from_shared_labels` accept an `Arc<[Label]>`, and `IntoLabels` is now implemented
+  for `Arc<[Label]>` and `SharedLabels`, so `Key::from_parts` and the `counter!`, `gauge!`, and
+  `histogram!` macros accept an `Arc<[Label]>` directly. ([#720](https://github.com/metrics-rs/metrics/pull/720))
+- `SharedString::to_retained` is now public. It returns a cheaply cloneable copy of a dynamic
+  string, so one description can be shared across several `describe_*!` calls without copying the
+  string each time. ([#721](https://github.com/metrics-rs/metrics/pull/721))
+- New `LabelSet` type for reusable label sets that can be owned, static, shared, or composed from
+  other sets as a shared prefix, and a new `Labels` iterator that walks composed sets without
+  flattening them. ([#722](https://github.com/metrics-rs/metrics/pull/722))
+- New `labels!` macro that builds a `LabelSet` from inline `key => value` pairs, existing label
+  collections, or a combination of shared sets followed by extra labels. ([#722](https://github.com/metrics-rs/metrics/pull/722))
+- The `counter!`, `gauge!`, and `histogram!` macros accept a label collection (such as a
+  `LabelSet`) followed by extra `key => value` pairs, using the collection as a shared prefix.
+  ([#722](https://github.com/metrics-rs/metrics/pull/722))
+- New `Key::with_name` and `Key::with_extra_label_set` methods, both of which reuse the key's
+  existing label storage. ([#722](https://github.com/metrics-rs/metrics/pull/722))
+
 ### Changed
 
-- Bump MSRV to 1.74.0. ([#725](https://github.com/metrics-rs/metrics/pull/725))
+- Bump MSRV to 1.85. ([#732](https://github.com/metrics-rs/metrics/pull/732))
+- `IntoLabels::into_labels()` now returns `LabelSet` instead of `Vec<Label>`. Custom
+  implementations can return `LabelSet::from_owned(labels)` for an owned vector, or reuse static,
+  shared, or composed storage. Call `into_labels().into_owned()` when a vector is required.
+  ([#722](https://github.com/metrics-rs/metrics/pull/722))
+- `Key::labels()` now returns `metrics::Labels` and iterates over shared label sets without
+  flattening. Code that names `std::slice::Iter<Label>` must use `metrics::Labels` instead. Call
+  `labels().as_slice()` when a contiguous slice is required; this can allocate and cache a flat
+  copy of a combined set. ([#722](https://github.com/metrics-rs/metrics/pull/722))
+- `Key::with_extra_labels` now shares the existing labels as a prefix instead of copying them into
+  a new vector. ([#722](https://github.com/metrics-rs/metrics/pull/722))
+- `Counter::from_arc`, `Gauge::from_arc`, and `Histogram::from_arc` now take an
+  `Arc<dyn CounterFn + Send + Sync>` (and the equivalent for gauges and histograms) instead of
+  being generic over a concrete handle type, so already type-erased handles can be passed
+  directly. Callers that used an explicit type parameter (e.g. `Counter::from_arc::<T>(..)`) need
+  to drop it. ([#696](https://github.com/metrics-rs/metrics/pull/696))
 
-- `IntoLabels::into_labels()` now returns `LabelSet` instead of `Vec<Label>`.
-  Custom implementations can return `LabelSet::from_owned(labels)` for an owned vector,
-  or reuse static, shared, or composed storage. Call `into_labels().into_owned()`
-  when a vector is required. The `into_shared_labels()` and `into_label_set()`
-  trait methods have been removed; use `into_labels()` instead.
+### Fixed
 
-- `Key::labels()` now returns `metrics::Labels` and iterates over shared label sets
-  without flattening. Code that names `std::slice::Iter<Label>` must use `metrics::Labels`
-  instead. Call `labels().as_slice()` when a contiguous slice is required; this can
-  allocate and cache a flat copy of a combined set.
+- `Key` equality and ordering now compare labels regardless of order even when a label key is
+  repeated. Previously, keys such as `[a=1, a=2]` and `[a=2, a=1]` hashed identically but compared
+  unequal. ([#722](https://github.com/metrics-rs/metrics/pull/722))
 
 ## [0.24.6] - 2026-05-13
 
