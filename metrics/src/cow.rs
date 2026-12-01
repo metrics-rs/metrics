@@ -185,8 +185,10 @@ where
     T: Cowable + ?Sized,
 {
     #[inline]
-    ///Returns borrowed reference if string is created from it
-    pub fn as_borrowed(&self) -> Option<&'a T> {
+    /// Returns `Some(&T)` if the underlying value was borrowed originally.
+    ///
+    /// Otherwise, it returns `None`.
+    pub fn try_as_borrowed(&self) -> Option<&'a T> {
         match self.metadata.kind() {
             // SAFETY: We know the contained data is borrowed from 'a, we're simply
             // restoring the original immutable reference and returning a copy of it.
@@ -875,12 +877,12 @@ pub(crate) mod const_cow {
         fn test_to_retained_str() {
             let borrowed = Cow::const_str("hello").to_retained();
             assert!(matches!(borrowed.metadata.kind(), Kind::Borrowed));
-            assert_eq!(borrowed.as_borrowed(), Some("hello"));
+            assert_eq!(borrowed.try_as_borrowed(), Some("hello"));
 
             let owned: Cow<'static, str> = Cow::from_owned(String::from("hello"));
             let retained = owned.to_retained();
             assert!(matches!(retained.metadata.kind(), Kind::Shared));
-            assert_eq!(retained.as_borrowed(), None);
+            assert_eq!(retained.try_as_borrowed(), None);
 
             let shared = Cow::from_shared(Arc::<str>::from("hello")).to_retained();
             assert!(matches!(shared.metadata.kind(), Kind::Shared));
@@ -895,7 +897,7 @@ pub(crate) mod const_cow {
 
             let borrowed = Cow::const_slice(&LABELS).to_retained();
             assert!(matches!(borrowed.metadata.kind(), Kind::Borrowed));
-            assert_eq!(borrowed.as_borrowed(), Some(LABELS.as_slice()));
+            assert_eq!(borrowed.try_as_borrowed(), Some(LABELS.as_slice()));
 
             let owned: Cow<'static, [Label]> = Cow::from_owned(LABELS.to_vec());
             let retained = owned.to_retained();
@@ -909,7 +911,7 @@ pub(crate) mod const_cow {
         fn test_shared_cow_str_into_arc() {
             let shared_str = Arc::<str>::from("test");
             let cow = Cow::from_shared(shared_str.clone());
-            assert_eq!(cow.as_borrowed(), None);
+            assert_eq!(cow.try_as_borrowed(), None);
             assert_eq!(Arc::strong_count(&shared_str), 2);
             let converted_str: Arc<str> = cow.into();
             assert_eq!(Arc::strong_count(&shared_str), 2);
