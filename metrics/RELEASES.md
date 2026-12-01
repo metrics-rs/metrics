@@ -9,6 +9,10 @@ long-form description and would be too verbose for the changelog alone.
 
 - No notable changes.
 
+## [0.25.1] - 2026-12-01
+
+- No notable changes.
+
 ## [0.25.0] - 2026-11-30
 
 ### Shared label sets

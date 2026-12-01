@@ -49,7 +49,7 @@ aho-corasick = { workspace = true, features = ["std"], optional = true }
 crossbeam-utils = { workspace = true, optional = true }
 hashbrown = { workspace = true, optional = true }
 indexmap = { workspace = true, optional = true }
-metrics = { version = "^0.25.0", path = "../metrics" }
+metrics = { version = "^0.25.1", path = "../metrics" }
 rapidhash = { workspace = true }
 ordered-float = { workspace = true, optional = true }
 quanta = { workspace = true, optional = true }

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+## [0.25.1] - 2026-12-01
+
 ### Added
 
 - `SharedString` and `SharedLabels` can now be converted into `Arc<str>` / `Arc<[Label]>` via
