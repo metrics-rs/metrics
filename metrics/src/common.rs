@@ -26,6 +26,23 @@ use crate::cow::Cow;
 /// describe_counter!("counter_a", description.clone());
 /// describe_gauge!("gauge_a", description.clone());
 /// ```
+///
+/// ## Available converisons
+///
+/// ```rust
+/// use metrics::SharedString;
+///
+/// use std::sync::Arc;
+/// use std::borrow::Cow;
+///
+/// fn to_shared_str(value: SharedString) -> Arc<str> {
+///     value.into()
+/// }
+///
+/// fn to_std_cow_str(value: SharedString) -> Cow<'static, str> {
+///     value.into()
+/// }
+/// ```
 pub type SharedString = Cow<'static, str>;
 
 /// Key-specific hashing algorithm.
