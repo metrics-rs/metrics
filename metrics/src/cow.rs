@@ -184,6 +184,17 @@ impl<'a, T> Cow<'a, T>
 where
     T: Cowable + ?Sized,
 {
+    #[inline]
+    ///Returns borrowed reference if string is created from it
+    pub fn as_borrowed(&self) -> Option<&'a T> {
+        match self.metadata.kind() {
+            // SAFETY: We know the contained data is borrowed from 'a, we're simply
+            // restoring the original immutable reference and returning a copy of it.
+            Kind::Borrowed => Some(unsafe { &*T::borrowed_from_parts(self.ptr, &self.metadata) }),
+            _ => None,
+        }
+    }
+
     /// Creates a pointer to a borrowed value.
     pub fn from_borrowed(borrowed: &'a T) -> Self {
         let (ptr, metadata) = T::borrowed_into_parts(borrowed);
@@ -344,6 +355,27 @@ where
     #[inline]
     fn from(val: Arc<T>) -> Self {
         Cow::from_shared(val)
+    }
+}
+
+impl<T> From<Cow<'static, T>> for Arc<T>
+where
+    T: Cowable + ?Sized,
+    Arc<T>: From<<T as ToOwned>::Owned>,
+{
+    #[inline]
+    fn from(value: Cow<'static, T>) -> Self {
+        match value.metadata.kind() {
+            Kind::Shared => {
+                // As we restore Arc<str>, we cannot run original dtor
+                let value = ManuallyDrop::new(value);
+                // SAFETY: Shared strings are created from Arc<str> so we can re-construct original pointer
+                unsafe { Arc::from_raw(T::borrowed_from_parts(value.ptr, &value.metadata)) }
+            }
+            // Borrowed strings are plain references and we cannot create Arc<str> without
+            // allocation so just convert into owned value
+            Kind::Owned | Kind::Borrowed => value.into_owned().into(),
+        }
     }
 }
 
@@ -843,10 +875,12 @@ pub(crate) mod const_cow {
         fn test_to_retained_str() {
             let borrowed = Cow::const_str("hello").to_retained();
             assert!(matches!(borrowed.metadata.kind(), Kind::Borrowed));
+            assert_eq!(borrowed.as_borrowed(), Some("hello"));
 
             let owned: Cow<'static, str> = Cow::from_owned(String::from("hello"));
             let retained = owned.to_retained();
             assert!(matches!(retained.metadata.kind(), Kind::Shared));
+            assert_eq!(retained.as_borrowed(), None);
 
             let shared = Cow::from_shared(Arc::<str>::from("hello")).to_retained();
             assert!(matches!(shared.metadata.kind(), Kind::Shared));
@@ -861,6 +895,7 @@ pub(crate) mod const_cow {
 
             let borrowed = Cow::const_slice(&LABELS).to_retained();
             assert!(matches!(borrowed.metadata.kind(), Kind::Borrowed));
+            assert_eq!(borrowed.as_borrowed(), Some(LABELS.as_slice()));
 
             let owned: Cow<'static, [Label]> = Cow::from_owned(LABELS.to_vec());
             let retained = owned.to_retained();
@@ -868,6 +903,17 @@ pub(crate) mod const_cow {
 
             let shared = Cow::from_shared(Arc::<[Label]>::from(&LABELS[..])).to_retained();
             assert!(matches!(shared.metadata.kind(), Kind::Shared));
+        }
+
+        #[test]
+        fn test_shared_cow_str_into_arc() {
+            let shared_str = Arc::<str>::from("test");
+            let cow = Cow::from_shared(shared_str.clone());
+            assert_eq!(cow.as_borrowed(), None);
+            assert_eq!(Arc::strong_count(&shared_str), 2);
+            let converted_str: Arc<str> = cow.into();
+            assert_eq!(Arc::strong_count(&shared_str), 2);
+            assert_eq!(shared_str, converted_str);
         }
     }
 }
