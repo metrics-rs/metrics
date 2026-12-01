@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- `SharedString` and `SharedLabels` can now be converted into `Arc<str>` / `Arc<[Label]>` via
+  `From`/`Into`. Shared values are unwrapped back into their original `Arc` without copying.
+  ([#734](https://github.com/metrics-rs/metrics/pull/734))
+- New `try_as_borrowed` method on `SharedString`/`SharedLabels` that returns the original
+  `&'static` reference when the value was borrowed. ([#734](https://github.com/metrics-rs/metrics/pull/734))
+
 ## [0.25.0] - 2026-11-30
 
 ### Added
