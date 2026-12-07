@@ -1,3 +1,4 @@
+use std::convert::TryFrom;
 use std::num::NonZeroU32;
 use std::time::Duration;
 use std::{collections::HashMap, sync::Arc};
@@ -188,18 +189,20 @@ impl DistributionBuilder {
 
 #[derive(Clone, Debug)]
 struct Bucket {
-    slot: i128,
+    index: i128,
     summary: Summary,
 }
 
 /// A `RollingSummary` manages a list of [Summary] so that old results can be expired.
 #[derive(Clone, Debug)]
 pub struct RollingSummary {
-    // Newest slot first. Missing slots do not require an empty bucket.
+    // Buckets are ordered with the latest buckets first.  There may be gaps in the bucket list.
     buckets: Vec<Bucket>,
-    // Slots are signed so a late sample can precede the first observation.
-    origin: Option<Instant>,
-    max_buckets: i128,
+    // Anchor for bucket indices.  Observations before the anchor have negative indices.
+    bucket_origin: Option<Instant>,
+    // Maximum number of buckets to track.
+    max_buckets: usize,
+    // Duration of values stored per bucket.
     bucket_duration: Duration,
     // Total samples since creation of this summary.  This is separate from the Summary since it is
     // never reset.
@@ -218,21 +221,26 @@ impl RollingSummary {
     /// The summary will store quantiles over `buckets * bucket_duration` seconds.
     pub fn new(buckets: std::num::NonZeroU32, bucket_duration: Duration) -> RollingSummary {
         assert!(!bucket_duration.is_zero());
+        let max_buckets = buckets.get() as usize;
+
         RollingSummary {
-            buckets: Vec::with_capacity(buckets.get() as usize),
-            origin: None,
-            max_buckets: i128::from(buckets.get()),
+            buckets: Vec::with_capacity(max_buckets),
+            bucket_origin: None,
+            max_buckets,
             bucket_duration,
             count: 0,
         }
     }
 
-    fn slot(&self, origin: Instant, time: Instant) -> i128 {
-        let offset = match time.checked_duration_since(origin) {
-            Some(duration) => duration.as_nanos() as i128,
-            None => -((origin - time).as_nanos() as i128),
+    fn bucket_index(&self, origin: Instant, time: Instant) -> i128 {
+        let width = self.bucket_duration.as_nanos();
+        let (index, sign) = if time >= origin {
+            ((time - origin).as_nanos() / width, 1)
+        } else {
+            // Round toward the earlier bucket when the sample precedes the anchor.
+            ((origin - time).as_nanos().div_ceil(width), -1)
         };
-        offset.div_euclid(self.bucket_duration.as_nanos() as i128)
+        i128::try_from(index).expect("bucket index fits in i128") * sign
     }
 
     /// Add a sample `value` to the `RollingSummary` at the time `now`.
@@ -240,31 +248,43 @@ impl RollingSummary {
         // The count is incremented even if this value is too old to be saved in any bucket.
         self.count += 1;
 
-        let origin = *self.origin.get_or_insert(now);
-        let mut slot = self.slot(origin, now);
-        if let Some(latest) = self.buckets.first() {
-            if slot - latest.slot >= self.max_buckets {
-                // Re-anchor after a gap that expired every bucket.
-                self.buckets.clear();
-                self.origin = Some(now);
-                slot = 0;
-            } else if latest.slot - slot >= self.max_buckets {
+        let origin = *self.bucket_origin.get_or_insert(now);
+        let mut bucket_index = self.bucket_index(origin, now);
+        let max_buckets = self.max_buckets as i128;
+
+        if let Some(newest) = self.buckets.first() {
+            if bucket_index <= newest.index - max_buckets {
                 return;
             }
-        }
 
-        match self.buckets.binary_search_by(|bucket| slot.cmp(&bucket.slot)) {
-            Ok(index) => self.buckets[index].summary.add(value),
-            Err(index) => {
-                let latest = self.buckets.first().map_or(slot, |bucket| bucket.slot.max(slot));
-                let cutoff = latest - self.max_buckets;
-                self.buckets.truncate(self.buckets.partition_point(|bucket| bucket.slot > cutoff));
-
-                let mut summary = Summary::with_defaults();
-                summary.add(value);
-                self.buckets.insert(index, Bucket { slot, summary });
+            if bucket_index >= newest.index + max_buckets {
+                // Start a new window if all the existing buckets have expired.
+                self.buckets.clear();
+                self.bucket_origin = Some(now);
+                bucket_index = 0;
+            } else if bucket_index > newest.index {
+                let cutoff = bucket_index - max_buckets;
+                self.buckets.retain(|bucket| bucket.index > cutoff);
             }
         }
+
+        // Add to an existing bucket, or insert a new one in timestamp order.
+        let mut insert_at = self.buckets.len();
+        for (index, bucket) in self.buckets.iter_mut().enumerate() {
+            if bucket.index == bucket_index {
+                bucket.summary.add(value);
+                return;
+            }
+
+            if bucket.index < bucket_index {
+                insert_at = index;
+                break;
+            }
+        }
+
+        let mut summary = Summary::with_defaults();
+        summary.add(value);
+        self.buckets.insert(insert_at, Bucket { index: bucket_index, summary });
     }
 
     /// Return a merged Summary of all items that are valid at `now`.
@@ -276,11 +296,15 @@ impl RollingSummary {
     /// instead.
     pub fn snapshot(&self, now: Instant) -> Summary {
         let mut acc = Summary::with_defaults();
-        let Some(origin) = self.origin else {
+        let Some(origin) = self.bucket_origin else {
             return acc;
         };
-        let cutoff = self.slot(origin, now) - self.max_buckets;
-        for bucket in self.buckets.iter().take_while(|bucket| bucket.slot > cutoff) {
+        let cutoff = self.bucket_index(origin, now) - self.max_buckets as i128;
+        for bucket in &self.buckets {
+            if bucket.index <= cutoff {
+                break;
+            }
+
             acc.merge(&bucket.summary).expect("merge can only fail if summary config inconsistent");
         }
         acc
@@ -399,14 +423,17 @@ mod tests {
     }
 
     #[test]
-    fn retains_out_of_order_samples_in_the_rolling_window() {
+    fn add_value_ts_before_first_bucket() {
         let (clock, mock) = Clock::mock();
         mock.increment(Duration::from_secs(4));
         let newest = clock.now();
         mock.decrement(Duration::from_secs(1));
         let older = clock.now();
 
-        let mut summary = RollingSummary::new(NonZeroU32::new(2).unwrap(), Duration::from_secs(5));
+        let bucket_count = NonZeroU32::new(2).unwrap();
+        let bucket_width = Duration::from_secs(5);
+
+        let mut summary = RollingSummary::new(bucket_count, bucket_width);
         summary.add(100.0, newest);
         summary.add(7.0, older);
 
@@ -415,7 +442,7 @@ mod tests {
         assert_eq!(Some(7.0), snapshot.quantile(0.0));
         assert_eq!(Some(100.0), snapshot.quantile(1.0));
 
-        let next_bucket = newest + Duration::from_secs(5);
+        let next_bucket = newest + bucket_width;
         summary.add(200.0, next_bucket);
         summary.add(1.0, older);
 
@@ -424,22 +451,24 @@ mod tests {
         assert_eq!(2, snapshot.count());
         assert_eq!(Some(100.0), snapshot.quantile(0.0));
         assert_eq!(Some(200.0), snapshot.quantile(1.0));
-        assert_eq!(0, summary.snapshot(next_bucket + Duration::from_secs(10)).count());
+        assert_eq!(0, summary.snapshot(next_bucket + bucket_width * 2).count());
     }
 
     #[test]
-    fn inserts_missing_bucket_between_existing_buckets() {
+    fn add_value_ts_between_buckets() {
         let (clock, mock) = Clock::mock();
         mock.increment(Duration::from_secs(3600));
         let start = clock.now();
-        let width = Duration::from_secs(20);
-        let mut summary = RollingSummary::new(NonZeroU32::new(3).unwrap(), width);
-        summary.add(10.0, start);
-        summary.add(30.0, start + width * 2);
-        summary.add(20.0, start + width);
+        let bucket_count = NonZeroU32::new(3).unwrap();
+        let bucket_width = Duration::from_secs(20);
 
-        assert_eq!(3, summary.snapshot(start + width * 2).count());
-        let snapshot = summary.snapshot(start + width * 3);
+        let mut summary = RollingSummary::new(bucket_count, bucket_width);
+        summary.add(10.0, start);
+        summary.add(30.0, start + bucket_width * 2);
+        summary.add(20.0, start + bucket_width);
+
+        assert_eq!(3, summary.snapshot(start + bucket_width * 2).count());
+        let snapshot = summary.snapshot(start + bucket_width * 3);
         assert_eq!(2, snapshot.count());
         assert_eq!(Some(20.0), snapshot.quantile(0.0));
     }
