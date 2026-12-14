@@ -121,6 +121,33 @@ mod http_listener_test {
         });
     }
 
+    #[test]
+    fn test_install_returns_local_addr() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap_or_else(|e| panic!("Failed to create test runtime: {:?}", e));
+
+        runtime.block_on(async {
+            let local_addr = PrometheusBuilder::new()
+                .with_http_listener(([127, 0, 0, 1], 0))
+                .install()
+                .unwrap_or_else(|e| panic!("failed to install Prometheus exporter: {:?}", e))
+                .expect("TCP listener should report its bound address");
+            assert_ne!(local_addr.port(), 0);
+
+            metrics::gauge!("install_gauge").set(7.0);
+
+            let uri = format!("http://{local_addr}")
+                .parse::<Uri>()
+                .unwrap_or_else(|e| panic!("Error parsing URI: {:?}", e));
+            let (status, body, _) = read_from(uri, None).await;
+
+            assert_eq!(status, StatusCode::OK);
+            assert!(String::from_utf8(body).unwrap().contains("install_gauge 7"));
+        });
+    }
+
     async fn get_available_port(listen_address: [u8; 4]) -> u16 {
         let socket_address = SocketAddr::from((listen_address, 0));
         TcpListener::bind(socket_address)
