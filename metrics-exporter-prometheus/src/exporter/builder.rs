@@ -445,6 +445,9 @@ impl PrometheusBuilder {
     /// When called from within a Tokio runtime, the exporter future is spawned directly into the runtime.  Otherwise, a
     /// new single-threaded Tokio runtime is created on a background thread, and the exporter is spawned there.
     ///
+    /// Returns the address the HTTP listener is bound to, which is useful when listening on port 0. Returns `None` for
+    /// exporters without a TCP listener (Unix domain socket listener, push gateway).
+    ///
     /// ## Errors
     ///
     /// If there is an error while either building the recorder and exporter, or installing the recorder and exporter,
@@ -462,18 +465,18 @@ impl PrometheusBuilder {
             feature = "push-gateway-no-tls-provider"
         )))
     )]
-    pub fn install(self) -> Result<(), BuildError> {
+    pub fn install(self) -> Result<Option<std::net::SocketAddr>, BuildError> {
         use tokio::runtime;
 
-        let recorder = if let Ok(handle) = runtime::Handle::try_current() {
-            let (recorder, exporter) = {
+        let (recorder, local_addr) = if let Ok(handle) = runtime::Handle::try_current() {
+            let (recorder, exporter, local_addr) = {
                 let _g = handle.enter();
-                self.build()?
+                self.build_inner()?
             };
 
             handle.spawn(exporter);
 
-            recorder
+            (recorder, local_addr)
         } else {
             let thread_name =
                 format!("metrics-exporter-prometheus-{}", self.exporter_config.as_type_str());
@@ -483,9 +486,9 @@ impl PrometheusBuilder {
                 .build()
                 .map_err(|e| BuildError::FailedToCreateRuntime(e.to_string()))?;
 
-            let (recorder, exporter) = {
+            let (recorder, exporter, local_addr) = {
                 let _g = runtime.enter();
-                self.build()?
+                self.build_inner()?
             };
 
             thread::Builder::new()
@@ -493,12 +496,12 @@ impl PrometheusBuilder {
                 .spawn(move || runtime.block_on(exporter))
                 .map_err(|e| BuildError::FailedToCreateRuntime(e.to_string()))?;
 
-            recorder
+            (recorder, local_addr)
         };
 
         metrics::set_global_recorder(recorder)?;
 
-        Ok(())
+        Ok(local_addr)
     }
 
     /// Builds the recorder and installs it globally, returning a handle to it.
@@ -536,7 +539,6 @@ impl PrometheusBuilder {
     ///
     /// If there is an error while building the recorder and exporter, an error variant will be returned describing the
     /// error.
-    #[warn(clippy::too_many_lines)]
     #[cfg(any(
         feature = "http-listener",
         feature = "push-gateway",
@@ -550,8 +552,20 @@ impl PrometheusBuilder {
             feature = "push-gateway-no-tls-provider"
         )))
     )]
+    pub fn build(self) -> Result<(PrometheusRecorder, ExporterFuture), BuildError> {
+        self.build_inner().map(|(recorder, exporter, _)| (recorder, exporter))
+    }
+
+    #[cfg(any(
+        feature = "http-listener",
+        feature = "push-gateway",
+        feature = "push-gateway-no-tls-provider"
+    ))]
+    #[warn(clippy::too_many_lines)]
     #[cfg_attr(not(feature = "http-listener"), allow(unused_mut))]
-    pub fn build(mut self) -> Result<(PrometheusRecorder, ExporterFuture), BuildError> {
+    fn build_inner(
+        mut self,
+    ) -> Result<(PrometheusRecorder, ExporterFuture, Option<std::net::SocketAddr>), BuildError> {
         #[cfg(feature = "http-listener")]
         let allowed_addresses = self.allowed_addresses.take();
         let exporter_config = self.exporter_config.clone();
@@ -568,34 +582,34 @@ impl PrometheusBuilder {
             }
         });
 
-        Ok((
-            recorder,
-            match exporter_config {
-                ExporterConfig::Unconfigured => Err(BuildError::MissingExporterConfiguration)?,
+        let (exporter, local_addr) = match exporter_config {
+            ExporterConfig::Unconfigured => Err(BuildError::MissingExporterConfiguration)?,
 
-                #[cfg(feature = "http-listener")]
-                ExporterConfig::HttpListener { destination } => match destination {
-                    super::ListenDestination::Tcp(listen_address) => {
-                        super::http_listener::new_http_listener(
-                            handle,
-                            listen_address,
-                            allowed_addresses,
-                        )?
-                    }
-                    #[cfg(feature = "uds-listener")]
-                    super::ListenDestination::Uds(listen_path) => {
-                        super::http_listener::new_http_uds_listener(handle, listen_path)?
-                    }
-                },
+            #[cfg(feature = "http-listener")]
+            ExporterConfig::HttpListener { destination } => match destination {
+                super::ListenDestination::Tcp(listen_address) => {
+                    let (exporter, local_addr) = super::http_listener::new_http_listener(
+                        handle,
+                        listen_address,
+                        allowed_addresses,
+                    )?;
+                    (exporter, Some(local_addr))
+                }
+                #[cfg(feature = "uds-listener")]
+                super::ListenDestination::Uds(listen_path) => {
+                    (super::http_listener::new_http_uds_listener(handle, listen_path)?, None)
+                }
+            },
 
-                #[cfg(any(feature = "push-gateway", feature = "push-gateway-no-tls-provider"))]
-                ExporterConfig::PushGateway {
-                    endpoint,
-                    interval,
-                    username,
-                    password,
-                    use_http_post_method,
-                } => super::push_gateway::new_push_gateway(
+            #[cfg(any(feature = "push-gateway", feature = "push-gateway-no-tls-provider"))]
+            ExporterConfig::PushGateway {
+                endpoint,
+                interval,
+                username,
+                password,
+                use_http_post_method,
+            } => (
+                super::push_gateway::new_push_gateway(
                     endpoint,
                     interval,
                     username,
@@ -603,8 +617,11 @@ impl PrometheusBuilder {
                     use_http_post_method,
                     handle,
                 ),
-            },
-        ))
+                None,
+            ),
+        };
+
+        Ok((recorder, exporter, local_addr))
     }
 
     /// Builds the recorder and returns it.

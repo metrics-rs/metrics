@@ -194,7 +194,8 @@ enum ResponseFormat {
     Protobuf,
 }
 
-/// Creates an `ExporterFuture` implementing a http listener that serves prometheus metrics.
+/// Creates an `ExporterFuture` implementing a http listener that serves prometheus metrics,
+/// along with the address the listener is bound to.
 ///
 /// # Errors
 /// Will return Err if it cannot bind to the listen address
@@ -202,11 +203,12 @@ pub(crate) fn new_http_listener(
     handle: PrometheusHandle,
     listen_address: SocketAddr,
     allowed_addresses: Option<Vec<IpNet>>,
-) -> Result<ExporterFuture, BuildError> {
-    let listener = std::net::TcpListener::bind(listen_address)
+) -> Result<(ExporterFuture, SocketAddr), BuildError> {
+    let (listener, local_addr) = std::net::TcpListener::bind(listen_address)
         .and_then(|listener| {
             listener.set_nonblocking(true)?;
-            Ok(listener)
+            let local_addr = listener.local_addr()?;
+            Ok((listener, local_addr))
         })
         .map_err(|e| BuildError::FailedToCreateHTTPListener(e.to_string()))?;
     let listener = TcpListener::from_std(listener).unwrap();
@@ -217,7 +219,10 @@ pub(crate) fn new_http_listener(
         listener_type: ListenerType::Tcp(listener),
     };
 
-    Ok(Box::pin(async move { exporter.serve().await.map_err(super::ExporterError::HttpListener) }))
+    Ok((
+        Box::pin(async move { exporter.serve().await.map_err(super::ExporterError::HttpListener) }),
+        local_addr,
+    ))
 }
 
 /// Creates an `ExporterFuture` implementing a http listener that serves prometheus metrics.

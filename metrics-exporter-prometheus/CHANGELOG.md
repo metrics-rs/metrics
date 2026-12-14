@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+### Changed
+
+- **Breaking:** `PrometheusBuilder::install` now returns `Result<Option<SocketAddr>, BuildError>`: the address the HTTP listener is bound to (useful with port 0), or `None` for the Unix domain socket listener and push gateway. Callers that return its result as `Result<(), BuildError>` need `.map(|_| ())`.
+
 ## [0.19.0] - 2026-11-30
 
 ### Added
