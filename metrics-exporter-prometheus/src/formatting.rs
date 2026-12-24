@@ -208,8 +208,15 @@ fn sanitize_label_value_or_description(value: &str, is_desc: bool) -> String {
     let mut previous_backslash = false;
     for c in value.chars() {
         match c {
-            // Any raw newlines get escaped, period.
-            '\n' => sanitized.push_str("\\n"),
+            // Any raw newlines get escaped, period. A backslash held back before it was not
+            // escaping anything, so it is emitted first to keep the order.
+            '\n' => {
+                if previous_backslash {
+                    previous_backslash = false;
+                    sanitized.push_str("\\\\");
+                }
+                sanitized.push_str("\\n");
+            }
             // Any double quote we see gets escaped, but only for label values, not descriptions.
             '"' if !is_desc => {
                 previous_backslash = false;
@@ -331,6 +338,7 @@ mod tests {
             ("\\", "\\\\"),
             ("\\\\", "\\\\"),
             ("\n", "\\n"),
+            ("dir\\\n", "dir\\\\\\n"),
             ("foo_bar", "foo_bar"),
             ("1foobar", "1foobar"),
         ];
@@ -349,6 +357,7 @@ mod tests {
             ("\\", "\\\\"),
             ("\\\\", "\\\\"),
             ("\n", "\\n"),
+            ("dir\\\n", "dir\\\\\\n"),
             ("foo_bar", "foo_bar"),
             ("1foobar", "1foobar"),
         ];
