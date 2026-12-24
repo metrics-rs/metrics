@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+### Fixed
+
+- A backslash followed by a line feed in a label value or description is no longer written after
+  the escaped line feed.
+
 ## [0.19.0] - 2026-11-30
 
 ### Added
