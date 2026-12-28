@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::{future::Future, io, net::SocketAddr, time::Duration};
 
 use http_body_util::Full;
 #[cfg(feature = "protobuf")]
@@ -33,6 +33,9 @@ enum ListenerType {
     Uds(UnixListener),
 }
 
+/// How long to wait before accepting again when the listener itself is failing.
+const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_secs(1);
+
 /// Error type for HTTP listening.
 #[derive(Debug)]
 pub enum HttpListeningError {
@@ -55,13 +58,9 @@ impl HttpListeningExporter {
 
     async fn serve_tcp(&self, listener: &TcpListener) -> Result<(), hyper::Error> {
         loop {
-            let stream = match listener.accept().await {
-                Ok((stream, _)) => stream,
-                Err(e) => {
-                    warn!(error = ?e, "Error accepting connection. Ignoring request.");
-                    continue;
-                }
-            };
+            let stream =
+                next_connection(|| async { listener.accept().await.map(|(stream, _)| stream) })
+                    .await;
             self.process_tcp_stream(stream);
         }
     }
@@ -101,13 +100,9 @@ impl HttpListeningExporter {
     #[cfg(feature = "uds-listener")]
     async fn serve_uds(&self, listener: &UnixListener) -> Result<(), std::io::Error> {
         loop {
-            let stream = match listener.accept().await {
-                Ok((stream, _)) => stream,
-                Err(e) => {
-                    warn!(error = ?e, "Error accepting connection. Ignoring request.");
-                    continue;
-                }
-            };
+            let stream =
+                next_connection(|| async { listener.accept().await.map(|(stream, _)| stream) })
+                    .await;
             self.process_uds_stream(stream);
         }
     }
@@ -187,6 +182,38 @@ impl HttpListeningExporter {
     }
 }
 
+/// Waits for the next connection, retrying when accepting one fails.
+///
+/// Errors that concern a single connection are retried right away. Anything else, such as running
+/// out of file descriptors, leaves the pending connection queued: the listener stays readable and
+/// accepting fails again at once, so those are only retried after [`ACCEPT_ERROR_BACKOFF`].
+async fn next_connection<S, Fut>(mut accept: impl FnMut() -> Fut) -> S
+where
+    Fut: Future<Output = io::Result<S>>,
+{
+    loop {
+        match accept().await {
+            Ok(stream) => return stream,
+            Err(e) if is_connection_error(&e) => {
+                warn!(error = ?e, "Error accepting connection. Ignoring request.");
+            }
+            Err(e) => {
+                warn!(error = ?e, "Error accepting connection. Retrying in {:?}.", ACCEPT_ERROR_BACKOFF);
+                tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
+            }
+        }
+    }
+}
+
+fn is_connection_error(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+    )
+}
+
 #[derive(Debug, Clone, Copy)]
 enum ResponseFormat {
     Text,
@@ -243,4 +270,51 @@ pub(crate) fn new_http_uds_listener(
     };
 
     Ok(Box::pin(async move { exporter.serve().await.map_err(super::ExporterError::HttpListener) }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, collections::VecDeque, time::Instant};
+
+    use super::*;
+
+    /// Runs `next_connection` against a listener that gives `results` in order, and returns the
+    /// accepted connection, how many times it was asked for one, and how long that took.
+    fn accept_from(results: Vec<io::Result<u8>>) -> (u8, usize, Duration) {
+        let total = results.len();
+        let results = RefCell::new(VecDeque::from(results));
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+
+        let started = Instant::now();
+        let accepted = runtime.block_on(next_connection(|| {
+            let result = results.borrow_mut().pop_front().expect("accepted after a success");
+            async move { result }
+        }));
+        let attempts = total - results.borrow().len();
+
+        (accepted, attempts, started.elapsed())
+    }
+
+    #[test]
+    fn connection_errors_are_retried_immediately() {
+        let (accepted, attempts, elapsed) = accept_from(vec![
+            Err(io::ErrorKind::ConnectionAborted.into()),
+            Err(io::ErrorKind::ConnectionRefused.into()),
+            Err(io::ErrorKind::ConnectionReset.into()),
+            Ok(1),
+        ]);
+
+        assert_eq!((accepted, attempts), (1, 4));
+        assert!(elapsed < ACCEPT_ERROR_BACKOFF, "backed off for {:?}", elapsed);
+    }
+
+    #[test]
+    fn listener_errors_are_retried_after_a_backoff() {
+        // What `accept` keeps returning while the process is out of file descriptors.
+        let (accepted, attempts, elapsed) =
+            accept_from(vec![Err(io::Error::other("too many open files")), Ok(1), Ok(2)]);
+
+        assert_eq!((accepted, attempts), (1, 2));
+        assert!(elapsed >= ACCEPT_ERROR_BACKOFF, "only waited {:?}", elapsed);
+    }
 }
