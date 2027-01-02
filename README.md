@@ -3,7 +3,7 @@
 [splash]: https://raw.githubusercontent.com/metrics-rs/metrics/main/assets/splash.png
 
 [![Code of Conduct][conduct-badge]][conduct]
-[![MIT licensed][license-badge]](#license)
+[![MIT licensed][license-badge]](https://github.com/metrics-rs/metrics/blob/main/LICENSE)
 [![Documentation][docs-badge]][docs]
 [![Discord chat][discord-badge]][discord_invite]
 ![last-commit-badge][]
