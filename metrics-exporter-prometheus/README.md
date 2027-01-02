@@ -1,6 +1,6 @@
 # metrics-exporter-prometheus
 
-[![conduct-badge][]][conduct] [![downloads-badge][] ![release-badge][]][crate] [![docs-badge][]][docs] [![license-badge][]](#license)
+[![conduct-badge][]][conduct] [![downloads-badge][] ![release-badge][]][crate] [![docs-badge][]][docs] [![license-badge][]](https://github.com/metrics-rs/metrics/blob/main/LICENSE)
 
 [conduct-badge]: https://img.shields.io/badge/%E2%9D%A4-code%20of%20conduct-blue.svg
 [downloads-badge]: https://img.shields.io/crates/d/metrics-exporter-prometheus.svg
